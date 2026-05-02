@@ -10,7 +10,7 @@ export const validateFormData = (email, password) => {
   const isValidEmail = emailPattern.test(email);
   const isValidPassword = passwordPattern.test(password);
 
-  if (!isValidEmail) return "Email ID is not correct";
-  if (!isValidPassword) return "Password is not correct";
+  if (!isValidEmail) return "Please enter a valid email address.";
+  if (!isValidPassword) return "Password must be at least 8 characters long and include an uppercase letter, a lowercase letter, and a number.";
   return null;
 };

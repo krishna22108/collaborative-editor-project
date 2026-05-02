@@ -4,7 +4,7 @@ import { validateFormData } from "../utilities/validate";
 import Header from "./Header";
 import { useAuth } from "./AuthProvider";
 import io from "socket.io-client";
-const socket = io("http://localhost:3000");
+const socket = io("http://localhost:4000");
 
 const Register = () => {
   const navigate = useNavigate();
@@ -21,19 +21,23 @@ const Register = () => {
   };
 
   const handleRegisterButtonClick = async () => {
-    const message = validateFormData(formData.email, formData.password);
-    setErrorMessage(message);
-    if (message) return;
-    const response = await register(formData);
-    console.log(JSON.stringify(response.data));
+    try {
+      const message = validateFormData(formData.email, formData.password);
+      setErrorMessage(message);
+      if (message) return;
+      const response = await register(formData);
+      console.log(JSON.stringify(response.data));
 
-    // after registration immediately map new userId with websocket clientID
-    socket.emit("userid-to-clientId-map", {
-      fullname: response?.data?.fullname,
-      email: response.data.email,
-      clientId: socket.id,
-    });
-    navigate("/"); // Redirect to login page after successful registration
+      // after registration immediately map new userId with websocket clientID
+      socket.emit("userid-to-clientId-map", {
+        fullname: response?.data?.fullname,
+        email: response.data.email,
+        clientId: socket.id,
+      });
+      navigate("/"); // Redirect to login page after successful registration
+    } catch (error) {
+      setErrorMessage(error.response?.data?.message || error.message || "An error occurred during registration");
+    }
   };
 
   return (

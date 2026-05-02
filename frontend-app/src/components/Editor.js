@@ -1,294 +1,247 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import io from "socket.io-client";
 import { useAuth } from "./AuthProvider";
-import Header from "./Header";
 import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
+import { 
+  Sparkles, 
+  Users, 
+  ChevronLeft, 
+  Cloud, 
+  X,
+  FileText,
+  Save,
+  Check
+} from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
+import RichTextEditor from "./RichTextEditor";
+import { generateSummary } from "../services/gemini";
+import { cn } from "../lib/utils";
 
-const socket = io("http://localhost:3000"); // Connect to the backend server
+const socket = io("http://localhost:4000");
 
 function Editor() {
   const navigate = useNavigate();
   const { user: loggedInUser } = useAuth();
-  const loggedInUserFullName = loggedInUser?.fullname;
   const [room, setRoom] = useState("");
-  const [messagesReceived, setMessagesReceived] = useState([]);
-  const [inputMessage, setInputMessage] = useState("");
-  const [clientId, setClientId] = useState("");
-  const [documentTitle, setDocumentTitle] = useState("");
-  const [documentContent, setDocumentContent] = useState("");
-  const [isTyping, setIsTyping] = useState(false);
+  const [documentTitle, setDocumentTitle] = useState("Untitled Document");
+  const [documentContent, setDocumentContent] = useState("<p>Start writing...</p>");
+  const [isSaving, setIsSaving] = useState(false);
+  const [showSummary, setShowSummary] = useState(false);
+  const [isSummarizing, setIsSummarizing] = useState(false);
+  const [summary, setSummary] = useState("");
+  const [showCollabPanel, setShowCollabPanel] = useState(false);
   const [typingUsers, setTypingUsers] = useState([]);
+  const [roomJoined, setRoomJoined] = useState(false);
 
-  const [bold, setBold] = useState(false);
-  const [italic, setItalic] = useState(false);
-  const [underline, setUnderline] = useState(false);
+  const editorRef = useRef(null);
+  const isRemoteUpdateRef = useRef(false);
 
   useEffect(() => {
-    if (loggedInUser) {
-      alert(`${loggedInUser.fullname} connected`);
+    if (!loggedInUser) {
+      navigate("/");
+      return;
     }
 
-    // Handle received messages
-    socket.on("received_message", (msg) => {
-      setMessagesReceived((prevMessages) => [...prevMessages, msg.message]);
-    });
-
-    // Handle document content updates
     socket.on("document-content-update", (updatedContent) => {
+      isRemoteUpdateRef.current = true;
       setDocumentContent(updatedContent);
     });
 
     socket.on("typing_indicator", ({ fullname, isTyping }) => {
       setTypingUsers((prevUsers) => {
         if (isTyping) {
-          // Add userId if it's not already in the list
-          if (!prevUsers.includes(fullname)) {
-            return [...prevUsers, fullname];
-          }
+          if (!prevUsers.includes(fullname)) return [...prevUsers, fullname];
         } else {
-          // Remove userId from the list
           return prevUsers.filter((user) => user !== fullname);
         }
-        return prevUsers; // Return previous state if no change needed
+        return prevUsers;
       });
     });
 
-    socket.on("updateStyleBold", (bold) => {
-      setBold(bold);
-    });
-    socket.on("updateStyleItalic", (italic) => {
-      setItalic(italic);
-    });
-    socket.on("updateStyleUnderline", (underline) => {
-      setUnderline(underline);
-    });
-
-    // Listen for 'new-document-created' event from the server
-    socket.on("save-document-success", (documentCreationData) => {
-      alert(`${documentCreationData.title} document saved successfully`);
-      navigate("/view-documents");
+    socket.on("save-document-success", () => {
+      toast.success("Document saved!");
+      setIsSaving(false);
     });
 
     return () => {
-      // Clean up event listeners on component unmount
-      socket.off("received_message");
       socket.off("document-content-update");
       socket.off("typing_indicator");
-      socket.off("updateStyleBold");
-      socket.off("updateStyleItalic");
-      socket.off("updateStyleUnderline");
       socket.off("save-document-success");
-
-      // socket.off("new-document-created");
-      // socket.disconnect();
     };
-  }, [loggedInUser]); // Empty dependency array to run once on mount
-
-  console.log(JSON.stringify(typingUsers));
-  const sendMessage = () => {
-    if (inputMessage.trim() !== "") {
-      socket.emit("send_message", {
-        message: inputMessage,
-        room,
-      });
-      setInputMessage(""); // Clear input after sending message
-    }
-  };
+  }, [loggedInUser, navigate]);
 
   const joinRoom = () => {
     if (room !== "") {
       socket.emit("join_room", room);
+      setRoomJoined(true);
+      toast.info(`Joined room ${room}`);
+    } else {
+      toast.warning("Enter a room number");
     }
   };
 
-  const handleTextAreaChange = (e) => {
-    const newContent = e.target.value;
-    setDocumentContent(newContent); // Update local document content
-    if (!isTyping) {
-      socket.emit("user_start_typing", {
-        roomId: room,
-        fullname: loggedInUserFullName,
-        email: loggedInUser.email,
-      });
-      setIsTyping(true);
+  const handleContentChange = (newContent) => {
+    if (isRemoteUpdateRef.current) {
+      isRemoteUpdateRef.current = false;
+      return;
     }
-    socket.emit("edit-document", { room, content: newContent });
-  };
-
-  const handleTypingStopped = () => {
-    // Emit "user_start_typing" event to backend
-    if (isTyping) {
-      socket.emit("user_stop_typing", {
-        roomId: room,
-        fullname: loggedInUserFullName,
-        email: loggedInUser.email,
-      });
-      setIsTyping(false);
+    setDocumentContent(newContent);
+    if (roomJoined) {
+      socket.emit("edit-document", { room, content: newContent });
     }
-  };
-
-  const handleBold = () => {
-    const newBoldState = !bold;
-    setBold(newBoldState);
-    socket.emit("updateStyleBold", newBoldState);
-  };
-
-  const handleItalic = () => {
-    const newItalicState = !italic;
-    setItalic(newItalicState);
-    socket.emit("updateStyleItalic", newItalicState);
-  };
-
-  const handleUnderline = () => {
-    const newUnderlineState = !underline;
-    setUnderline(newUnderlineState);
-    socket.emit("updateStyleUnderline", newUnderlineState);
-  };
-
-  const handleViewDocument = () => {
-    navigate("/view-documents");
   };
 
   const handleSaveDocument = () => {
-    // Emit 'new-document' event with the document title and content
+    setIsSaving(true);
     socket.emit("save-document", {
       title: documentTitle,
       content: documentContent,
-      clientId: socket.id,
       fullname: loggedInUser.fullname,
       email: loggedInUser.email,
     });
   };
 
-  const handleCreateNewDocument = () => {
-    setDocumentTitle("");
-    setDocumentContent("");
-    alert(`Good to go, Here is your fresh document...`);
+  const handleSummarize = async () => {
+    if (!documentContent || documentContent === "<p>Start writing...</p>") {
+        toast.warning("Write some content first!");
+        return;
+    }
+    setIsSummarizing(true);
+    setShowSummary(true);
+    
+    // Strip HTML tags for AI processing
+    const plainText = documentContent.replace(/<[^>]*>/g, ' ');
+    const result = await generateSummary(plainText);
+    setSummary(result);
+    setIsSummarizing(false);
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-r from-blue-400  to-blue-100">
-      <Header />
-      <div className="container mx-auto px-4 py-8 md:w-3/4 bg-gradient-to-r from-purple-500 to-purple-300 rounded-lg shadow-lg">
-        <p className="mb-4 font-bold text-center">
-          Client Name: {loggedInUserFullName}
-        </p>
-        <div className="mb-4 flex flex-col md:flex-row items-center justify-between">
-          <input
-            type="text"
-            className="w-full md:w-auto border rounded py-2 px-4 mb-2 md:mb-0 md:mr-2"
-            placeholder="Enter room number"
-            value={room}
-            onChange={(e) => setRoom(e.target.value)}
-          />
-          <button
-            className="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded"
-            onClick={joinRoom}
-          >
-            Join Room
+    <div className="flex flex-col h-screen bg-[#f8fafc] overflow-hidden">
+      {/* Refined Header */}
+      <header className="h-14 bg-white border-b border-slate-200 flex items-center justify-between px-4 shrink-0 z-50 shadow-sm">
+        <div className="flex items-center gap-3 overflow-hidden">
+          <button onClick={() => navigate("/dashboard")} className="p-2 hover:bg-slate-100 rounded-lg transition-colors shrink-0">
+            <ChevronLeft className="w-5 h-5 text-slate-500" />
           </button>
-        </div>
-
-        <div className="flex mb-4 justify-center">
-          <input
-            type="text"
-            className="w-full p-4 border border-gray-300 rounded-lg focus:outline-none focus:border-blue-500"
-            value={documentTitle}
-            onChange={(e) => setDocumentTitle(e.target.value)}
-            placeholder="Enter document title..."
-            style={{ maxWidth: "100%" }}
-          />
-        </div>
-
-        {typingUsers.length > 0 && (
-          <p className="ml-5 text-center">
-            {typingUsers.length === 1
-              ? `${typingUsers[0]} is typing...`
-              : `${typingUsers.join(", ")} are typing...`}
-          </p>
-        )}
-
-        <div className="flex justify-between mb-4 mt-6">
-          <div className="flex">
-            <button
-              className="px-4 py-2 bg-orange-600 text-white rounded-md hover:bg-orange-700 focus:outline-none"
-              onClick={() => handleBold()}
-            >
-              Bold
-            </button>
-            <button
-              className="ml-2 px-4 py-2 bg-green-600 text-white rounded-md hover:bg-green-700 focus:outline-none"
-              onClick={() => handleItalic()}
-            >
-              Italic
-            </button>
-            <button
-              className="ml-2 px-4 py-2 bg-orange-600 text-white rounded-md hover:bg-orange-700 focus:outline-none"
-              onClick={() => handleUnderline()}
-            >
-              Underline
-            </button>
+          <div className="bg-blue-600 p-1.5 rounded-lg text-white shrink-0">
+            <FileText className="w-5 h-5" />
           </div>
-          <div>
-            <button
-              className="ml-2 px-4 py-2 bg-green-500 text-white rounded-md hover:bg-green-600 focus:outline-none"
-              onClick={handleSaveDocument}
-            >
-              Save
-            </button>
-            <button
-              className="ml-2 px-4 py-2 bg-red-500 text-white rounded-md hover:bg-red-600 focus:outline-none"
-              onClick={handleViewDocument}
-            >
-              View All
-            </button>
-            <button
-              className="ml-2 px-4 py-2 bg-blue-500 text-white rounded-md hover:bg-blue-600 focus:outline-none"
-              onClick={handleCreateNewDocument}
-            >
-              Create New
-            </button>
+          <div className="flex flex-col min-w-0">
+            <input 
+              value={documentTitle} 
+              onChange={(e) => setDocumentTitle(e.target.value)}
+              className="bg-transparent border-none focus:ring-0 p-0 font-bold text-sm text-slate-900 truncate outline-none w-full"
+              placeholder="Untitled Document"
+            />
+            <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+              <Cloud className={cn("w-3 h-3", isSaving && "animate-pulse text-blue-500")} />
+              <span>{isSaving ? 'Saving...' : 'Synced'}</span>
+            </div>
           </div>
         </div>
 
-        <textarea
-          className="w-full h-80 border border-gray-300 rounded-lg p-4 resize-none focus:outline-none focus:border-blue-500"
-          value={documentContent}
-          onChange={handleTextAreaChange}
-          onBlur={handleTypingStopped}
-          placeholder="Type your document content here..."
-          style={{
-            fontWeight: bold ? "bold" : "normal",
-            fontStyle: italic ? "italic" : "normal",
-            textDecoration: underline ? "underline" : "none",
-          }}
-        />
+        <div className="flex items-center gap-2">
+          {/* Join Room UI - Cleaned up */}
+          <div className="hidden md:flex items-center bg-slate-100 rounded-xl p-1 mr-2 border border-slate-200">
+            <input
+              type="text"
+              className="bg-transparent border-none focus:ring-0 text-[10px] font-bold px-3 w-20 outline-none"
+              placeholder="ROOM ID"
+              value={room}
+              onChange={(e) => setRoom(e.target.value)}
+            />
+            <button
+              className={cn(
+                "px-3 py-1 rounded-lg text-[10px] font-black transition-all",
+                roomJoined ? "bg-green-500 text-white" : "bg-white text-slate-700 shadow-sm hover:bg-slate-50"
+              )}
+              onClick={joinRoom}
+            >
+              {roomJoined ? <Check className="w-3 h-3" /> : "JOIN"}
+            </button>
+          </div>
 
-        <div className="flex justify-between">
-          <input
-            type="text"
-            className="w-full md:w-auto border rounded py-2 px-4 mb-2 md:mb-0 md:mr-2"
-            value={inputMessage}
-            onChange={(e) => setInputMessage(e.target.value)}
-            placeholder="Type your message..."
-          />
-          <button
-            className="bg-green-500 hover:bg-green-700 text-white font-bold py-2 px-4 rounded"
-            onClick={sendMessage}
+          <button 
+            onClick={handleSummarize}
+            className="flex items-center gap-2 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 rounded-xl border border-slate-200 transition-all active:scale-95"
           >
-            Send
+            <Sparkles className="w-4 h-4 text-blue-600" />
+            <span className="hidden sm:inline">AI Summary</span>
+          </button>
+
+          <button 
+            onClick={() => setShowCollabPanel(!showCollabPanel)}
+            className="flex items-center gap-2 px-3 py-2 text-xs font-bold text-blue-600 bg-blue-50 rounded-xl border border-blue-100 hover:bg-blue-100 transition-all active:scale-95"
+          >
+            <Users className="w-4 h-4" />
+            <span>{typingUsers.length + 1}</span>
+          </button>
+          
+          <button 
+            onClick={handleSaveDocument}
+            disabled={isSaving}
+            className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-xl text-xs font-black shadow-lg shadow-blue-500/20 disabled:opacity-50 transition-all active:scale-95"
+          >
+            <Save className="w-4 h-4" />
           </button>
         </div>
+      </header>
 
-        <h2 className="mt-6 mb-2 font-bold">Messages:</h2>
-        <ul>
-          {messagesReceived.map((msg, index) => (
-            <li key={index} className="bg-gray-200 p-2 rounded mb-2">
-              {msg}
-            </li>
-          ))}
-        </ul>
+      <div className="flex-1 flex overflow-hidden relative">
+        <main className="flex-1 relative overflow-hidden">
+          <RichTextEditor
+            ref={editorRef}
+            content={documentContent}
+            onChange={handleContentChange}
+            placeholder="Write something amazing..."
+          />
+        </main>
+
+        <AnimatePresence>
+          {showSummary && (
+            <motion.aside 
+              initial={{ x: 350 }}
+              animate={{ x: 0 }}
+              exit={{ x: 350 }}
+              className="w-80 bg-white border-l border-slate-200 flex flex-col shadow-2xl z-40"
+            >
+              <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+                <div className="flex items-center gap-2 text-blue-600">
+                  <Sparkles className="w-5 h-5 fill-blue-50" />
+                  <h3 className="font-black text-sm uppercase tracking-tighter">AI Summary</h3>
+                </div>
+                <button onClick={() => setShowSummary(false)} className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-400">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              
+              <div className="flex-1 overflow-y-auto p-6 space-y-6 custom-scrollbar">
+                {isSummarizing ? (
+                  <div className="space-y-4">
+                    <div className="h-3 bg-slate-100 rounded-full animate-pulse w-3/4" />
+                    <div className="h-3 bg-slate-100 rounded-full animate-pulse w-full" />
+                    <div className="h-3 bg-slate-100 rounded-full animate-pulse w-5/6" />
+                  </div>
+                ) : (
+                  <div className="text-sm text-slate-600 leading-relaxed font-medium">
+                    {summary}
+                  </div>
+                )}
+              </div>
+
+              <div className="p-5 bg-slate-50 border-t border-slate-100">
+                <button 
+                  onClick={handleSummarize}
+                  className="w-full py-3 bg-blue-600 text-white rounded-xl text-xs font-black shadow-lg shadow-blue-500/10 hover:bg-blue-700 transition-all"
+                >
+                  REGENERATE
+                </button>
+              </div>
+            </motion.aside>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );

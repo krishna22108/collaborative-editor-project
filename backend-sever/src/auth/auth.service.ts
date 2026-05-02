@@ -27,9 +27,17 @@ export class AuthService {
   async signIn(userSignInDto: UserSignInDto): Promise<any> {
     const { email, password } = userSignInDto;
     const user = await this.userService.getUserByEmail(email);
+    console.log(`Debug Login: Found user ${user ? user.email : 'None'}`);
 
-    if (!user || !(await bcrypt.compare(password, user.password))) {
-      throw new UnauthorizedException('Invalid credentials');
+    if (!user) {
+      throw new UnauthorizedException('Invalid credentials (user not found)');
+    }
+
+    const isPasswordValid = await bcrypt.compare(password, user.password);
+    console.log(`Debug Login: Password valid: ${isPasswordValid}`);
+
+    if (!isPasswordValid) {
+      throw new UnauthorizedException('Invalid credentials (password mismatch)');
     }
 
     const payload = { username: user.email, sub: user._id };

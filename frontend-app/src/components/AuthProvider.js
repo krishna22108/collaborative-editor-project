@@ -12,7 +12,7 @@ const AuthProvider = ({ children }) => {
 
   const register = async (formData) => {
     const { fullname, email, password } = formData;
-    const newUser = await axios.post("http://localhost:3000/users/register/", {
+    const newUser = await axios.post("http://localhost:4000/users/register", {
       fullname,
       email,
       password,
@@ -27,7 +27,7 @@ const AuthProvider = ({ children }) => {
 
   const login = async (email, password) => {
     const loggedInUserDetails = await axios.post(
-      "http://localhost:3000/auth/signin/",
+      "http://localhost:4000/auth/signin",
       {
         email,
         password,

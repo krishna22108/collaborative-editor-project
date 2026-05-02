@@ -22,7 +22,7 @@ const ViewDocument = () => {
 
         try {
           const userDocumentsResponse = await axios.get(
-            `http://localhost:3000/documents/getDocumentsByUserId/${loggedInUser._id}`,
+            `http://localhost:4000/documents/getDocumentsByUserId/${loggedInUser._id}`,
             config
           );
           console.log("documents response :", userDocumentsResponse.data);
@@ -47,7 +47,7 @@ const ViewDocument = () => {
 
     try {
       await axios.delete(
-        `http://localhost:3000/documents/deleteDocument/${documentId}`,
+        `http://localhost:4000/documents/deleteDocument/${documentId}`,
         config
       );
       // Remove the deleted document from the documentList

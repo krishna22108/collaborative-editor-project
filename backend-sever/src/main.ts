@@ -21,8 +21,9 @@ async function bootstrap() {
     exposedHeaders: ['Authorization'],
     credentials: true, // Enable credentials (cookies, authorization headers) cross-origin
   });
-  await app.listen(3000, () => {
-    console.log(`Server started on port 3000`);
+  const port = process.env.PORT || 4000;
+  await app.listen(port, () => {
+    console.log(`Server started on port ${port}`);
   });
 }
 bootstrap();
